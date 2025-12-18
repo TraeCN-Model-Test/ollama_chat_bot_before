@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ollama 聊天机器人</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- 自定义样式 -->
+    <style>
+        /* 滚动条样式 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 3px;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 3px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+        
+        /* 消息动画 */
+        .message-enter {
+            animation: messageSlideIn 0.3s ease-out;
+        }
+        
+        @keyframes messageSlideIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        /* 打字动画 */
+        .typing-indicator {
+            display: inline-flex;
+            align-items: center;
+        }
+        
+        .typing-indicator span {
+            width: 8px;
+            height: 8px;
+            margin: 0 2px;
+            background-color: #9ca3af;
+            border-radius: 50%;
+            animation: typingBounce 1.4s infinite ease-in-out;
+        }
+        
+        .typing-indicator span:nth-child(1) {
+            animation-delay: -0.32s;
+        }
+        
+        .typing-indicator span:nth-child(2) {
+            animation-delay: -0.16s;
+        }
+        
+        @keyframes typingBounce {
+            0%, 80%, 100% {
+                transform: scale(0.8);
+                opacity: 0.5;
+            }
+            40% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+        
+        /* 输入框聚焦效果 */
+        .input-focus:focus {
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+        
+        /* 消息气泡样式 */
+        .message-bubble {
+            max-width: 80%;
+            word-wrap: break-word;
+        }
+        
+        @media (max-width: 640px) {
+            .message-bubble {
+                max-width: 90%;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <!-- 头部 -->
+        <header class="text-center mb-8">
+            <div class="inline-flex items-center gap-3 mb-4">
+                <div class="w-16 h-16 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl flex items-center justify-center shadow-lg">
+                    <i class="fas fa-robot text-white text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-4xl font-bold text-gray-800">Ollama 聊天机器人</h1>
+                    <p class="text-gray-600 mt-1">基于 Llama 3.1 的智能对话助手</p>
+                </div>
+            </div>
+            
+            <!-- 状态指示器 -->
+            <div id="statusIndicator" class="inline-flex items-center gap-2 px-4 py-2 bg-green-100 text-green-700 rounded-full text-sm font-medium">
+                <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                <span>服务正常</span>
+            </div>
+        </header>
+
+        <!-- 主聊天区域 -->
+        <div class="max-w-4xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden">
+            <!-- 聊天历史 -->
+            <div id="chatHistory" class="h-[500px] overflow-y-auto p-6 space-y-4 bg-gray-50">
+                <!-- 欢迎消息 -->
+                <div class="message-enter">
+                    <div class="flex items-start gap-3">
+                        <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center flex-shrink-0">
+                            <i class="fas fa-robot text-white text-xs"></i>
+                        </div>
+                        <div class="message-bubble bg-white rounded-2xl rounded-tl-none px-4 py-3 shadow-sm">
+                            <p class="text-gray-700">你好！我是基于 Llama 3.1 的聊天机器人。有什么我可以帮助你的吗？</p>
+                            <span class="text-xs text-gray-500 mt-2 block">
+                                <i class="far fa-clock mr-1"></i>
+                                <span id="welcomeTime"></span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 输入区域 -->
+            <div class="p-6 bg-white border-t border-gray-200">
+                <div class="flex gap-3">
+                    <div class="flex-1 relative">
+                        <textarea
+                            id="messageInput"
+                            class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl resize-none focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus transition-all duration-200"
+                            placeholder="输入你的消息..."
+                            rows="1"
+                            maxlength="2000"
+                        ></textarea>
+                        <div class="absolute bottom-2 right-2 text-xs text-gray-400">
+                            <span id="charCount">0</span>/2000
+                        </div>
+                    </div>
+                    <button
+                        id="sendButton"
+                        class="px-6 py-3 bg-gradient-to-r from-blue-500 to-indigo-600 text-white rounded-xl font-medium hover:from-blue-600 hover:to-indigo-700 transition-all duration-200 transform hover:scale-105 active:scale-95 shadow-lg hover:shadow-xl"
+                        disabled
+                    >
+                        <i class="fas fa-paper-plane mr-2"></i>
+                        发送
+                    </button>
+                </div>
+                
+                <!-- 快捷操作 -->
+                <div class="mt-4 flex flex-wrap gap-2">
+                    <button class="quick-question px-4 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition-colors duration-200">
+                        <i class="fas fa-lightbulb mr-2"></i>给我讲个笑话
+                    </button>
+                    <button class="quick-question px-4 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition-colors duration-200">
+                        <i class="fas fa-code mr-2"></i>帮我写段代码
+                    </button>
+                    <button class="quick-question px-4 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition-colors duration-200">
+                        <i class="fas fa-book mr-2"></i>解释一个概念
+                    </button>
+                    <button id="clearHistory" class="px-4 py-2 bg-red-100 text-red-700 rounded-lg text-sm hover:bg-red-200 transition-colors duration-200">
+                        <i class="fas fa-trash mr-2"></i>清空历史
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部信息 -->
+        <footer class="text-center mt-8 text-gray-600 text-sm">
+            <p>使用 <strong>Ollama</strong> 和 <strong>Llama 3.1</strong> 提供支持</p>
+            <p class="mt-1">数据仅存储在本地浏览器中，保护您的隐私</p>
+        </footer>
+    </div>
+
+    <!-- JavaScript -->
+    <script src="/static/js/chat.js"></script>
+</body>
+</html>
