@@ -1,0 +1,34 @@
+[project]
+name = "ollama-chat-bot-10"
+version = "0.1.0"
+description = "基于Ollama的可视化聊天机器人网页应用"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.104.1",
+    "uvicorn>=0.24.0",
+    "jinja2>=3.1.2",
+    "httpx>=0.25.2",
+    "python-multipart>=0.0.6",
+    "websockets>=12.0"
+]
+
+[project.scripts]
+start = "main:run_server"
+
+[tool.poetry]
+name = "ollama-chat-bot-10"
+version = "0.1.0"
+description = "基于Ollama的可视化聊天机器人网页应用"
+authors = ["Your Name <your.email@example.com>"]
+readme = "README.md"
+packages = [{include = "ollama_chat_bot_10"}]
+
+[tool.poetry.dependencies]
+python = ">=3.10"
+fastapi = "^0.104.1"
+uvicorn = "^0.24.0"
+jinja2 = "^3.1.2"
+httpx = "^0.25.2"
+python-multipart = "^0.0.6"
+websockets = "^12.0"
