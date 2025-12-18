@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ollama Chat Bot</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .message-bubble {
+            animation: fadeIn 0.3s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .typing-indicator {
+            display: flex;
+            align-items: center;
+        }
+        .typing-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #6b7280;
+            margin: 0 2px;
+            animation: typing 1.4s infinite;
+        }
+        .typing-dot:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+        .typing-dot:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+        @keyframes typing {
+            0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+            30% { opacity: 1; transform: translateY(-8px); }
+        }
+        .chat-history {
+            scroll-behavior: smooth;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <!-- Header -->
+        <div class="bg-white rounded-t-lg shadow-md p-6">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <i class="fas fa-robot text-3xl text-blue-500"></i>
+                    <h1 class="text-2xl font-bold text-gray-800">Ollama Chat Bot</h1>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="text-sm text-gray-600">Model: llama3.1:latest</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat History -->
+        <div class="bg-white shadow-md p-6" style="min-height: 500px; max-height: 600px; overflow-y: auto;">
+            <div id="chatHistory" class="chat-history space-y-4">
+                <!-- Messages will be dynamically added here -->
+            </div>
+            <div id="typingIndicator" class="hidden mt-4">
+                <div class="flex items-center space-x-2">
+                    <div class="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center">
+                        <i class="fas fa-robot text-gray-600"></i>
+                    </div>
+                    <div class="typing-indicator">
+                        <div class="typing-dot"></div>
+                        <div class="typing-dot"></div>
+                        <div class="typing-dot"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Input Area -->
+        <div class="bg-white rounded-b-lg shadow-md p-6">
+            <div class="flex space-x-3">
+                <div class="flex-1">
+                    <textarea 
+                        id="messageInput" 
+                        rows="1" 
+                        placeholder="输入您的消息..." 
+                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                        onkeydown="handleKeyDown(event)"
+                    ></textarea>
+                </div>
+                <button 
+                    id="sendButton" 
+                    onclick="sendMessage()" 
+                    class="px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors duration-200 flex items-center space-x-2"
+                >
+                    <span>发送</span>
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Error Message -->
+        <div id="errorMessage" class="hidden mt-4 p-4 bg-red-50 border border-red-200 rounded-lg">
+            <div class="flex items-center space-x-2">
+                <i class="fas fa-exclamation-circle text-red-500"></i>
+                <span id="errorText" class="text-red-700"></span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        let currentConversation = [];
+        let isTyping = false;
+
+        // Initialize WebSocket connection
+        function initWebSocket() {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const host = window.location.host;
+            ws = new WebSocket(`${protocol}//${host}/ws/chat`);
+
+            ws.onopen = function() {
+                console.log('WebSocket connected');
+                loadChatHistory();
+            };
+
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                
+                if (data.error) {
+                    showError(data.error);
+                } else if (data.type === 'typing') {
+                    isTyping = data.status;
+                    updateTypingIndicator();
+                } else if (data.type === 'partial_response') {
+                    updatePartialResponse(data.content);
+                } else if (data.type === 'final_response') {
+                    // 不再添加新的聊天气泡，只保存聊天记录
+                    saveChatHistory();
+                }
+            };
+
+            ws.onclose = function() {
+                console.log('WebSocket closed');
+                setTimeout(initWebSocket, 3000);
+            };
+
+            ws.onerror = function(error) {
+                console.error('WebSocket error:', error);
+            };
+        }
+
+        // Load chat history from localStorage
+        function loadChatHistory() {
+            const history = localStorage.getItem('ollama_chat_history');
+            if (history) {
+                currentConversation = JSON.parse(history);
+                currentConversation.forEach(msg => {
+                    if (msg.type === 'user') {
+                        addUserMessage(msg.content, msg.timestamp);
+                    } else if (msg.type === 'bot') {
+                        addBotMessage(msg.content, msg.timestamp);
+                    }
+                });
+            }
+        }
+
+        // Save chat history to localStorage
+        function saveChatHistory() {
+            localStorage.setItem('ollama_chat_history', JSON.stringify(currentConversation));
+        }
+
+        // Add user message to chat
+        function addUserMessage(content, timestamp = null) {
+            const chatHistory = document.getElementById('chatHistory');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'flex justify-end message-bubble';
+            
+            const timestampStr = timestamp ? new Date(timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+            
+            messageDiv.innerHTML = `
+                <div class="max-w-xs md:max-w-md lg:max-w-lg">
+                    <div class="bg-blue-500 text-white px-4 py-3 rounded-lg rounded-br-none">
+                        <p>${escapeHtml(content)}</p>
+                    </div>
+                    <div class="text-xs text-gray-500 mt-1 text-right">
+                        ${timestampStr}
+                    </div>
+                </div>
+            `;
+            
+            chatHistory.appendChild(messageDiv);
+            scrollToBottom();
+            
+            currentConversation.push({
+                type: 'user',
+                content: content,
+                timestamp: timestamp || new Date().toISOString()
+            });
+        }
+
+        // Add bot message to chat
+        function addBotMessage(content, timestamp = null) {
+            const chatHistory = document.getElementById('chatHistory');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'flex justify-start message-bubble';
+            
+            const timestampStr = timestamp ? new Date(timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+            
+            messageDiv.innerHTML = `
+                <div class="max-w-xs md:max-w-md lg:max-w-lg">
+                    <div class="bg-gray-200 text-gray-800 px-4 py-3 rounded-lg rounded-bl-none">
+                        <p>${escapeHtml(content)}</p>
+                    </div>
+                    <div class="text-xs text-gray-500 mt-1">
+                        ${timestampStr}
+                    </div>
+                </div>
+            `;
+            
+            chatHistory.appendChild(messageDiv);
+            scrollToBottom();
+            
+            currentConversation.push({
+                type: 'bot',
+                content: content,
+                timestamp: timestamp || new Date().toISOString()
+            });
+        }
+
+        // Update partial response
+        function updatePartialResponse(content) {
+            const chatHistory = document.getElementById('chatHistory');
+            let lastMessage = chatHistory.lastElementChild;
+            
+            if (!lastMessage || !lastMessage.innerHTML.includes('bg-gray-200')) {
+                addBotMessage(content);
+            } else {
+                const timestampStr = new Date().toLocaleTimeString();
+                lastMessage.innerHTML = `
+                    <div class="max-w-xs md:max-w-md lg:max-w-lg">
+                        <div class="bg-gray-200 text-gray-800 px-4 py-3 rounded-lg rounded-bl-none">
+                            <p>${escapeHtml(content)}</p>
+                        </div>
+                        <div class="text-xs text-gray-500 mt-1">
+                            ${timestampStr}
+                        </div>
+                    </div>
+                `;
+                scrollToBottom();
+            }
+        }
+
+        // Update typing indicator
+        function updateTypingIndicator() {
+            const indicator = document.getElementById('typingIndicator');
+            if (isTyping) {
+                indicator.classList.remove('hidden');
+            } else {
+                indicator.classList.add('hidden');
+            }
+        }
+
+        // Send message
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+            
+            if (message && ws && ws.readyState === WebSocket.OPEN) {
+                addUserMessage(message);
+                saveChatHistory();
+                input.value = '';
+                input.style.height = 'auto';
+                ws.send(JSON.stringify({ message: message }));
+                hideError();
+            } else if (!message) {
+                showError('消息不能为空');
+            } else if (!ws || ws.readyState !== WebSocket.OPEN) {
+                showError('连接未建立，请稍候重试');
+            }
+        }
+
+        // Handle key down event (Enter to send, Shift+Enter for new line)
+        function handleKeyDown(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+            }
+        }
+
+        // Show error message
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            const errorText = document.getElementById('errorText');
+            errorText.textContent = message;
+            errorDiv.classList.remove('hidden');
+        }
+
+        // Hide error message
+        function hideError() {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.classList.add('hidden');
+        }
+
+        // Scroll to bottom of chat history
+        function scrollToBottom() {
+            const chatHistory = document.getElementById('chatHistory');
+            // 使用requestAnimationFrame确保在DOM更新完成后再执行滚动
+            requestAnimationFrame(() => {
+                chatHistory.scrollTop = chatHistory.scrollHeight;
+            });
+        }
+
+        // Escape HTML to prevent XSS
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Auto-resize textarea
+        document.getElementById('messageInput').addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = (this.scrollHeight) + 'px';
+        });
+
+        // Initialize WebSocket on page load
+        window.addEventListener('load', initWebSocket);
+    </script>
+</body>
+</html>
